@@ -77,7 +77,7 @@ Copy from the example closest in shape to your application:
 ```
 install-myapp/
 ├── README.md               # Purpose, quick start, and when it becomes a host-*
-├── CLAUDE.md               # AI-agent guidance
+├── AGENTS.md               # AI-agent guidance
 ├── install.sh              # Required: the entry point
 ├── myapp-prerequisites.nix # Phase 1: system dependencies; disables IPv6 temporary addresses
 ├── myapp-service.nix       # Phase 2: the systemd service

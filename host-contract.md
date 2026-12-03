@@ -99,7 +99,7 @@ No single repo yet shows everything. Copy each part from the repo that does it b
 ```
 host-myname/
 ├── README.md                   # Purpose, status, quick start
-├── CLAUDE.md                   # AI-agent guidance
+├── AGENTS.md                   # AI-agent guidance
 ├── launch.conf                 # Container config (lives HERE, not in configs/)
 ├── install.sh                  # First boot: prereq check + wire .nix + nixos-rebuild
 ├── deploy.sh                   # Every change after first boot (see deploy.sh)
@@ -260,7 +260,7 @@ Write it against that skill's **Clone Script Checklist**, which covers the three
 
 Two obligations outlive the first draft:
 
-- **Re-run the checklist whenever the payload changes.** A new `.nix` module, a new credential, or a new outbound integration can invalidate a clone script that still reports success. Say so in the repo's `CLAUDE.md`.
+- **Re-run the checklist whenever the payload changes.** A new `.nix` module, a new credential, or a new outbound integration can invalidate a clone script that still reports success. Say so in the repo's `AGENTS.md`.
 - **Make the drift mechanical where you can.** Classify every `.nix` in one manifest and have `install.sh`, `deploy.sh`, and `clone.sh` all read it, so an unclassified module fails the run instead of shipping in a clone. See `host-idempiere/nix-modules.conf`.
 
 Compose the payload so a clone is defined by what its config **omits**: keep a scheduled unit's timer in its own module so a clone can delete the schedule and keep the capability. The skill's "Subtract, Never Shadow" section explains why an override module is the wrong instinct.

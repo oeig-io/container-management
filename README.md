@@ -264,7 +264,7 @@ Optional variables:
 
 - [install-contract.md](install-contract.md) — The `install-*` contract
 - [host-contract.md](host-contract.md) — The `host-*` contract
-- [CLAUDE.md](CLAUDE.md) — Technical details for Claude Code
+- [AGENTS.md](AGENTS.md) — AI-agent guidance
 - [github.com/oeig-io/install-idempiere](https://github.com/oeig-io/install-idempiere) — install-* example (complex)
 - [github.com/oeig-io/install-metabase](https://github.com/oeig-io/install-metabase) — install-* example (complex)
 - [github.com/oeig-io/install-opencode](https://github.com/oeig-io/install-opencode) — install-* example (simple)
