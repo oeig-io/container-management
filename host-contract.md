@@ -191,6 +191,7 @@ The purpose of `deploy.sh` is to apply every change to a running container after
 | Requirement | Why |
 |-------------|-----|
 | Anchors to its own directory (`SCRIPT_DIR`) | `incus file push -rq .` from a parent workspace scans sibling repos |
+| Takes `--project NAME` and passes it to every `incus` call; defaults to the project holding the repo's `-00` | The client's current project is shared state set elsewhere, so without the flag a deploy reaches whichever project was last selected; the same script can target a clone's project |
 | Refuses a dirty working tree unless `--dirty` | The server never drifts ahead of git; follow a `--dirty` deploy with a clean one |
 | Sources `launch.conf` for `INSTALL_PATH` and `SECRETS_TARGET` | Defined once |
 | Pushes the repo, `chown -R root:root`, then `sudo nixos-rebuild switch` — by re-running `install.sh` when it is idempotent, so a newly added module gets wired | The same ownership invariant as `launch.sh` |
@@ -214,7 +215,7 @@ The purpose of this section is to let a `host-*` instance say which commit it is
 | Source | `git rev-parse HEAD` **in the repo `deploy.sh` runs from** — never read back from the container's copy |
 | Written | by the host repo's `deploy.sh`, after a successful apply |
 
-`host-ai-user/deploy.sh` is the reference implementation. A commit that does not match `main` is either a stale instance or a deploy that never merged — the optional `branch` and `dirty` keys say which.
+`host-ai-user/deploy.sh` is the reference implementation. A commit that does not match `main` is either a stale instance or a deploy that never merged — the optional `branch` and `dirty` keys say which, and `project` says which incus project the instance was deployed in.
 
 > 📝 **Note** — The file lives inside the payload tree, so a clone that copies the tree inherits it. A clone is its own identity: until it deploys, the file it carries describes the source.
 
