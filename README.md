@@ -254,6 +254,7 @@ Optional variables:
 | `SEED_FILE` | Pre-seed filename (empty string to skip) | `"app.zip"`, `""` |
 | `SECRETS_TARGET` | Absolute path inside the container where the `--secrets` value lands (`0600 root:root`); `host-*` only — see [host-contract.md](host-contract.md) | `"/var/lib/<app>/openbao-token"` |
 | `NIXOS_IMAGE` | Full incus image reference to launch from | `"images:nixos/26.11"`, `"images:nixos/unstable"`, or a local alias/fingerprint for cached images |
+| `INCUS_PROJECT` | Incus project to create the container in; `--project` overrides it, and without either `launch.sh` uses the client's current project. Suits a `host-*` `launch.conf`, whose instance always lives in one project | `"<project>"` |
 
 ## Prerequisites
 

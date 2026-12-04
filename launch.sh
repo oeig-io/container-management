@@ -2,13 +2,16 @@
 # Container Management: Generic Container Launch Script
 #
 # Usage:
-#   ./launch.sh <config-file> <container-name> [--no-install] [--secrets <path>]
+#   ./launch.sh <config-file> <container-name> [--project <name>] [--no-install] [--secrets <path>]
 #
 # Arguments:
 #   config-file     Required. Path to config file (e.g., configs/idempiere.conf)
 #   container-name  Required. The incus container to create (e.g., id-47, mb-01)
 #
 # Options:
+#   --project <name>    Incus project to create the container in. Falls back to
+#                       INCUS_PROJECT in the config, then the client's current
+#                       project. Resolved once and passed to every incus call.
 #   --no-install        Stop after pushing repo and secrets (before install.sh).
 #                       Useful for manual install with special flags.
 #   --secrets <path|->  Push a secret to the container at SECRETS_TARGET
@@ -48,13 +51,14 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Parse arguments
 if [[ $# -lt 2 || "$1" == "--help" || "$1" == "-h" ]]; then
-    echo "Usage: $0 <config-file> <container-name> [--no-install] [--secrets <path|->]"
+    echo "Usage: $0 <config-file> <container-name> [--project <name>] [--no-install] [--secrets <path|->]"
     echo ""
     echo "Arguments:"
     echo "  config-file         Config file (e.g., configs/idempiere.conf)"
     echo "  container-name      Container name (e.g., id-47, mb-01)"
     echo ""
     echo "Options:"
+    echo "  --project <name>    Incus project (else INCUS_PROJECT in config, else current project)"
     echo "  --no-install        Stop before install.sh (for manual install)"
     echo "  --secrets <path|->  Push a secret to SECRETS_TARGET (0600 root:root);"
     echo "                      '-' reads it from stdin (the host-* standard)"
@@ -72,10 +76,27 @@ CONTAINER="$2"
 shift 2
 NO_INSTALL=false
 SECRETS_SOURCE=""
+PROJECT_FLAG=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --no-install)
             NO_INSTALL=true
+            shift
+            ;;
+        --project)
+            if [[ $# -lt 2 || -z "${2:-}" || "$2" == -* ]]; then
+                echo "ERROR: --project requires a project name"
+                exit 1
+            fi
+            PROJECT_FLAG="$2"
+            shift 2
+            ;;
+        --project=*)
+            PROJECT_FLAG="${1#--project=}"
+            if [[ -z "$PROJECT_FLAG" ]]; then
+                echo "ERROR: --project requires a project name"
+                exit 1
+            fi
             shift
             ;;
         --secrets)
@@ -152,7 +173,7 @@ if [[ ! "$CONTAINER" =~ ^${PREFIX}-[0-9]+$ ]]; then
 fi
 
 # Derive port from container name
-CONTAINER_NUM="${CONTAINER##${PREFIX}-}"
+CONTAINER_NUM="${CONTAINER##"${PREFIX}"-}"
 PROXY_PORT=$((PORT_BASE + CONTAINER_NUM))
 
 # Resolve installer repo path
@@ -162,9 +183,26 @@ if [[ ! -d "$INSTALLER_REPO_PATH" ]]; then
     exit 1
 fi
 
+# Resolve the incus project once. The client's current project is shared state
+# that anything else can switch, so every call below names it explicitly.
+# Stdin was already consumed above; </dev/null keeps it that way regardless.
+if [[ -n "$PROJECT_FLAG" ]]; then
+    PROJECT="$PROJECT_FLAG"; PROJECT_SOURCE="--project"
+elif [[ -n "${INCUS_PROJECT:-}" ]]; then
+    PROJECT="$INCUS_PROJECT"; PROJECT_SOURCE="INCUS_PROJECT in $CONFIG_FILE"
+else
+    PROJECT="$(incus project get-current </dev/null)"; PROJECT_SOURCE="client's current project"
+fi
+if ! incus project show "$PROJECT" </dev/null &>/dev/null; then
+    echo "ERROR: Incus project '$PROJECT' not found (from $PROJECT_SOURCE)"
+    exit 1
+fi
+inc() { incus --project "$PROJECT" "$@"; }
+
 echo "=== Container Launch ==="
 echo ""
 echo "Config:    $CONFIG_FILE"
+echo "Project:   $PROJECT ($PROJECT_SOURCE)"
 echo "Container: $CONTAINER"
 echo "Port:      $PROXY_PORT -> $CONNECT_PORT"
 echo "Resources: $MEMORY RAM, $CPU CPUs, $DISK disk"
@@ -177,16 +215,16 @@ fi
 echo ""
 
 # Check if container already exists
-if incus info "$CONTAINER" &>/dev/null; then
+if inc info "$CONTAINER" &>/dev/null; then
     echo "ERROR: Container '$CONTAINER' already exists"
-    echo "       To recreate, first run: incus delete $CONTAINER --force"
+    echo "       To recreate, first run: incus delete --project $PROJECT $CONTAINER --force"
     exit 1
 fi
 
 # Step 1: Create container
 NIXOS_IMAGE="${NIXOS_IMAGE:-images:nixos/26.11}"
 echo ">>> Step 1: Creating NixOS container (image: ${NIXOS_IMAGE})..."
-incus launch "${NIXOS_IMAGE}" "$CONTAINER" \
+inc launch "${NIXOS_IMAGE}" "$CONTAINER" \
     -c security.nesting=true \
     -c limits.memory="$MEMORY" \
     -c limits.cpu="$CPU" \
@@ -198,7 +236,7 @@ echo ""
 if [[ "$CONNECT_PORT" != "0" ]]; then
     echo ">>> Step 2: Adding proxy port forward..."
     sleep 2  # Brief pause to ensure container is ready
-    incus config device add "$CONTAINER" myproxy proxy \
+    inc config device add "$CONTAINER" myproxy proxy \
         listen=tcp:0.0.0.0:"$PROXY_PORT" \
         connect=tcp:127.0.0.1:"$CONNECT_PORT"
     echo "    Proxy configured: port $PROXY_PORT -> $CONNECT_PORT"
@@ -211,8 +249,8 @@ fi
 # Step 3: Pre-seed download (if configured)
 echo ">>> Step 3: Pre-seeding download..."
 if [[ -n "${SEED_FILE:-}" && -n "${SEED_DIR:-}" && -f "$SEED_DIR/$SEED_FILE" ]]; then
-    incus exec "$CONTAINER" -- mkdir -p /tmp/idempiere-seed
-    incus file push "$SEED_DIR/$SEED_FILE" "$CONTAINER/tmp/idempiere-seed/" -q
+    inc exec "$CONTAINER" -- mkdir -p /tmp/idempiere-seed
+    inc file push "$SEED_DIR/$SEED_FILE" "$CONTAINER/tmp/idempiere-seed/" -q
     echo "    Pre-seeded from $SEED_DIR/$SEED_FILE"
 else
     echo "    No seed file configured or found (skipped)"
@@ -221,14 +259,14 @@ echo ""
 
 # Step 4: Push installer repo
 echo ">>> Step 4: Pushing installer repo..."
-incus exec "$CONTAINER" -- mkdir -p "$INSTALL_PATH"
+inc exec "$CONTAINER" -- mkdir -p "$INSTALL_PATH"
 # Must push from within the repo directory to avoid nesting
-(cd "$INSTALLER_REPO_PATH" && incus file push -rq . "$CONTAINER$INSTALL_PATH/")
+(cd "$INSTALLER_REPO_PATH" && inc file push -rq . "$CONTAINER$INSTALL_PATH/")
 # Normalize ownership: the application payload is couriered content, owned by root.
 # Without this, `incus file push -r` preserves the pusher's uid/gid (e.g., host uid
 # 1000 maps to whatever container user has uid 1000). That would let the service
 # user mutate its own code — violates the couriers-not-configurators principle.
-incus exec "$CONTAINER" -- chown -R root:root "$INSTALL_PATH"
+inc exec "$CONTAINER" -- chown -R root:root "$INSTALL_PATH"
 echo "    Repo pushed to $INSTALL_PATH/ (owned by root:root)"
 echo ""
 
@@ -238,17 +276,17 @@ echo ""
 if [[ -n "$SECRETS_VALUE" || -n "$SECRETS_SOURCE" ]]; then
     echo ">>> Step 5: Pushing secrets..."
     SECRETS_PARENT="$(dirname "$SECRETS_TARGET")"
-    incus exec "$CONTAINER" -- mkdir -p "$SECRETS_PARENT"
-    incus exec "$CONTAINER" -- chown root:root "$SECRETS_PARENT"
-    incus exec "$CONTAINER" -- chmod 0711 "$SECRETS_PARENT"
+    inc exec "$CONTAINER" -- mkdir -p "$SECRETS_PARENT"
+    inc exec "$CONTAINER" -- chown root:root "$SECRETS_PARENT"
+    inc exec "$CONTAINER" -- chmod 0711 "$SECRETS_PARENT"
     if [[ -n "$SECRETS_VALUE" ]]; then
         # printf is a builtin: the value reaches incus over stdin, never argv.
         printf '%s' "$SECRETS_VALUE" \
-            | incus file push --mode=0600 --uid=0 --gid=0 -q - "$CONTAINER$SECRETS_TARGET"
+            | inc file push --mode=0600 --uid=0 --gid=0 -q - "$CONTAINER$SECRETS_TARGET"
         SECRETS_VALUE=""
         echo "    Piped secret pushed to $SECRETS_TARGET (0600 root:root)"
     else
-        incus file push --mode=0600 --uid=0 --gid=0 -q \
+        inc file push --mode=0600 --uid=0 --gid=0 -q \
             "$SECRETS_SOURCE" "$CONTAINER$SECRETS_TARGET"
         echo "    Secrets pushed to $SECRETS_TARGET (0600 root:root)"
     fi
@@ -265,13 +303,13 @@ if [[ "$NO_INSTALL" == true ]]; then
     echo "=== Container Ready for Manual Install ==="
     echo ""
     echo "To install with default settings:"
-    echo "  incus exec $CONTAINER -- $INSTALL_PATH/install.sh"
+    echo "  incus exec --project $PROJECT $CONTAINER -- $INSTALL_PATH/install.sh"
     echo ""
     exit 0
 fi
 
 echo ">>> Step 6: Running installation..."
-incus exec "$CONTAINER" -- "$INSTALL_PATH/install.sh"
+inc exec "$CONTAINER" -- "$INSTALL_PATH/install.sh"
 echo "    Installation complete."
 echo ""
 
@@ -280,7 +318,7 @@ if [[ -n "${HEALTH_ENDPOINT:-}" && "${HEALTH_TIMEOUT:-0}" -gt 0 ]]; then
     echo ">>> Step 7: Waiting for service to be ready..."
     max_attempts=$((HEALTH_TIMEOUT / HEALTH_INTERVAL))
     for i in $(seq 1 "$max_attempts"); do
-        status=$(incus exec "$CONTAINER" -- curl -s -o /dev/null -w "%{http_code}" "$HEALTH_ENDPOINT" 2>/dev/null || echo "000")
+        status=$(inc exec "$CONTAINER" -- curl -s -o /dev/null -w "%{http_code}" "$HEALTH_ENDPOINT" 2>/dev/null || echo "000")
         if [[ "$status" == "$HEALTH_EXPECTED" ]]; then
             echo "    Service is ready! (attempt $i)"
             break
@@ -299,5 +337,6 @@ echo ""
 
 echo "=== Container Launch Complete ==="
 echo ""
+echo "Project:   $PROJECT"
 echo "Container: $CONTAINER"
 echo "Port:      $PROXY_PORT"

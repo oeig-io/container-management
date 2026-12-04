@@ -70,6 +70,7 @@ Optional variables:
 
 - `SEED_DIR`, `SEED_FILE` - Pre-seed a file into the container before install
 - `NIXOS_IMAGE` - Override base image as a full incus image reference (default `images:nixos/26.11`). Use `images:nixos/...` for remote, or a local alias/fingerprint for cached images.
+- `INCUS_PROJECT` - Incus project to create the container in. `launch.sh --project <name>` overrides it; with neither, the client's current project is used. The resolved project is printed and passed to every `incus` call.
 - `SECRETS_TARGET` - where `--secrets` lands in a host-* container; see
   `host-contract.md`. `install-*` configs do not set it.
 
