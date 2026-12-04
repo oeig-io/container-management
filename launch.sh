@@ -230,6 +230,18 @@ inc launch "${NIXOS_IMAGE}" "$CONTAINER" \
     -c limits.cpu="$CPU" \
     -d root,size="$DISK"
 echo "    Container created."
+# Wait for NixOS to finish booting: until /run/current-system exists, incus exec
+# finds no commands ("Command not found"). Step 2's pause only runs when the
+# config has an inbound port, so every config waits here instead.
+for _ in $(seq 1 60); do
+    if inc exec "$CONTAINER" -- /run/current-system/sw/bin/true &>/dev/null; then break; fi
+    sleep 1
+done
+if ! inc exec "$CONTAINER" -- /run/current-system/sw/bin/true &>/dev/null; then
+    echo "ERROR: $CONTAINER did not finish booting within 60s"
+    exit 1
+fi
+echo "    Container ready."
 echo ""
 
 # Step 2: Add proxy port forward (skip if no inbound port)
