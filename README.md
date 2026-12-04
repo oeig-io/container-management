@@ -128,13 +128,13 @@ The two variants differ in how many containers a repo serves, whether anything e
 For experiments where you need a NixOS container and nothing more — no config, no install, no payload repo — `incus launch` directly is enough. This is exactly what `launch.sh` runs as Step 1 of its orchestration flow.
 
 ```bash
-incus launch images:nixos/26.05 <name> -c security.nesting=true
+incus launch images:nixos/26.11 <name> -c security.nesting=true
 ```
 
 `security.nesting=true` is what lets NixOS actually work inside the container. Add resource bounds only if you want them:
 
 ```bash
-incus launch images:nixos/26.05 <name> \
+incus launch images:nixos/26.11 <name> \
     -c security.nesting=true \
     -c limits.memory=2GiB \
     -c limits.cpu=2 \
@@ -253,7 +253,7 @@ Optional variables:
 | `SEED_DIR` | Pre-seed directory inside container | `"/opt/app-seed"` |
 | `SEED_FILE` | Pre-seed filename (empty string to skip) | `"app.zip"`, `""` |
 | `SECRETS_TARGET` | Absolute path inside the container where the `--secrets` value lands (`0600 root:root`); `host-*` only — see [host-contract.md](host-contract.md) | `"/var/lib/<app>/openbao-token"` |
-| `NIXOS_IMAGE` | Full incus image reference to launch from | `"images:nixos/26.05"`, `"images:nixos/unstable"`, or a local alias/fingerprint for cached images |
+| `NIXOS_IMAGE` | Full incus image reference to launch from | `"images:nixos/26.11"`, `"images:nixos/unstable"`, or a local alias/fingerprint for cached images |
 
 ## Prerequisites
 

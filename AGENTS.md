@@ -69,7 +69,7 @@ Config files are sourced as bash scripts. Required variables:
 Optional variables:
 
 - `SEED_DIR`, `SEED_FILE` - Pre-seed a file into the container before install
-- `NIXOS_IMAGE` - Override base image as a full incus image reference (default `images:nixos/26.05`). Use `images:nixos/...` for remote, or a local alias/fingerprint for cached images.
+- `NIXOS_IMAGE` - Override base image as a full incus image reference (default `images:nixos/26.11`). Use `images:nixos/...` for remote, or a local alias/fingerprint for cached images.
 - `SECRETS_TARGET` - where `--secrets` lands in a host-* container; see
   `host-contract.md`. `install-*` configs do not set it.
 
