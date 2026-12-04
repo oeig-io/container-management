@@ -68,6 +68,7 @@ This system implements **two complementary standards** that work together:
 | Phases | 1-N: prerequisites → ansible (optional) → service → nginx (optional) |
 | Output | Running systemd service(s) |
 | Stable IPv6 | Prerequisites `.nix` disables IPv6 temporary addresses — NixOS enables them by default and re-asserts that at every boot, overriding the host profile; see the `incus-environment-management-task` skill |
+| Pinned Nix inputs | A `.nix` that imports Nix code from beyond the container's channel (such as a newer nixpkgs for one package) pins it with tack in `.tack/` at the repo root, never with a hand-written `fetchTarball` and hash. A package derivation's own `src` fetch is ordinary packaging and stays as it is. New payloads start this way; existing ones convert when that pin is next touched. See the `nixos-tack-pin-tool` skill |
 
 Both variants satisfy this contract.
 
