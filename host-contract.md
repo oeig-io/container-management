@@ -7,6 +7,7 @@ How `host-*` relates to the `install-*` factory, and the orchestration standard 
 ## TOC
 
 - [What a host-* Repo Is](#what-a-host--repo-is)
+- [Shared Users](#shared-users)
 - [Naming](#naming)
 - [Worked Examples](#worked-examples)
 - [Lifecycle](#lifecycle)
@@ -36,9 +37,18 @@ A `host-*` repo owns a single long-lived container identity. It is an **open sys
 | `INSTALL_PATH` | `/opt/<name>/` — the repo **is** the runtime |
 | Instances | `-01`, `-02`, … are disposable iterations; `-00` is the blessed production singleton |
 | Credentials | One couriered secret: the container's own vault token — see [Container Vault Identity](#container-vault-identity) |
+| Shared users | A container serving more than one human gives each a private scratch directory — see [Shared Users](#shared-users) |
 | Ownership | `launch.sh` and `deploy.sh` enforce `root:root` on `INSTALL_PATH` after every push (README → "Ownership Note") |
 
 Both variants also satisfy the shared payload contract — README → "Standard 1: Application Payload".
+
+## Shared Users
+
+A `host-*` container may serve more than one human — `host-ai-user` is the worked example. This is important because a shared container gives those users one `/tmp`, where a fixed path is world-readable and two runs collide on it.
+
+**A container that serves more than one user must give each of them a private scratch directory** — a mode-`0700` directory owned by that user, exported as `TMPDIR`. `host-ai-user/ai-user-prerequisites.nix` → "environment.loginShellInit" is the reference implementation.
+
+A single-tenant container needs none of this: its own `/tmp` is private to it.
 
 ## Naming
 
