@@ -7,6 +7,7 @@ How `host-*` relates to the `install-*` factory, and the orchestration standard 
 ## TOC
 
 - [What a host-* Repo Is](#what-a-host--repo-is)
+- [Progressive Conformance](#progressive-conformance)
 - [Shared Users](#shared-users)
 - [Naming](#naming)
 - [Worked Examples](#worked-examples)
@@ -45,6 +46,20 @@ A `host-*` repo owns a single long-lived container identity. It is an **open sys
 | Ownership | `launch.sh` and `deploy.sh` enforce `root:root` on `INSTALL_PATH` after every push (README → "Ownership Note") |
 
 Both variants also satisfy the shared payload contract — README → "Standard 1: Application Payload".
+
+## Progressive Conformance
+
+The purpose of this section is to say how much of an existing `host-*` repo must meet this contract when you change it. This is important because the contract evolves, and a repo built before a requirement existed does not update itself.
+
+We expect progressive conformance, as `wi-base/WORK_INSTRUCTIONS.md` → "Progressive Conformance" defines it. Applied to a `host-*` repo:
+
+| Scope | Expectation |
+|-------|-------------|
+| The part of the repo you are changing — a module, a credential, a dependency, `deploy.sh` | Meets the current contract |
+| The rest of that repo | Close a cheap gap beside your change, such as a `.deployed` record or an unrecorded vault path; a larger migration — a vault identity, a `clone.sh` — is the owner's decision |
+| Any other `host-*` repo | Leave it alone, and name the gap when you report |
+
+An older repo's gap is work not yet done, never a pattern to copy: [Worked Examples](#worked-examples) names the repo to copy each part from, and the notes beside [Naming](#naming) and [Worked Examples](#worked-examples) name the repos that lag.
 
 ## Shared Users
 
@@ -244,7 +259,7 @@ The purpose of `deploy.sh` is to apply every change to a running container after
 | Sources `launch.conf` for `INSTALL_PATH` and `SECRETS_TARGET` | Defined once |
 | Pushes the repo, `chown -R root:root`, then `sudo nixos-rebuild switch` — by re-running `install.sh` when it is idempotent, so a newly added module gets wired | The same ownership invariant as `launch.sh` |
 | Before the first `incus` call, confirms the deploying machine can read every `dependencies.conf` URL | A missing grant fails before anything changes, and names the repo |
-| Fetches each pinned `rev` from its remote — never from a local working copy — and exports it without `.git` into `vendor/<name>/` of the pushed tree | Local edits cannot ship; inside the push, the vendored copy is covered by the same ownership and drift rules as the repo |
+| Fetches each pinned `rev` from its remote — never from a local working copy — and exports it without `.git` into `vendor/<name>/` of the pushed tree | Local edits cannot ship; inside the push, the vendored copy is owned, pushed, and replaced exactly like the repo |
 | `--dep <name>=<rev>` deploys another revision of one dependency, with a warning | Tests a dependency before its pin lands; `.deployed` records it, so follow it with a plain deploy |
 | `--token-stdin` reads stdin **before the first `incus` call** and refuses a terminal | `incus exec` reads stdin too and would swallow the token |
 | `--token-stdin` preflights the token — valid, and carrying `team-host-<name>-reader` | A wrong or dead token never replaces a working one |
