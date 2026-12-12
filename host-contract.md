@@ -12,6 +12,9 @@ How `host-*` relates to the `install-*` factory, and the orchestration standard 
 - [Worked Examples](#worked-examples)
 - [Lifecycle](#lifecycle)
 - [Repo Layout](#repo-layout)
+- [Dependencies](#dependencies)
+  - [The Deploying Machine](#the-deploying-machine)
+  - [dependencies.conf](#dependenciesconf)
 - [launch.conf](#launchconf)
 - [Container Vault Identity](#container-vault-identity)
   - [Minting and Delivering the Token](#minting-and-delivering-the-token)
@@ -37,6 +40,7 @@ A `host-*` repo owns a single long-lived container identity. It is an **open sys
 | `INSTALL_PATH` | `/opt/<name>/` — the repo **is** the runtime |
 | Instances | `-01`, `-02`, … are disposable iterations; `-00` is the blessed production singleton |
 | Credentials | One couriered secret: the container's own vault token — see [Container Vault Identity](#container-vault-identity) |
+| Sources | Every git repo the container is built from is pinned in the repo and fetched by the deploying machine; the container holds no credential for it — see [Dependencies](#dependencies) |
 | Shared users | A container serving more than one human gives each a private scratch directory — see [Shared Users](#shared-users) |
 | Ownership | `launch.sh` and `deploy.sh` enforce `root:root` on `INSTALL_PATH` after every push (README → "Ownership Note") |
 
@@ -90,6 +94,7 @@ No single repo yet shows everything. Copy each part from the repo that does it b
 | Guarded production deploy | `host-idempiere/deploy-nixos.sh` | Dry-activate preview + `--confirm` |
 | Minimal `deploy.sh` | `host-ai-user/deploy.sh` | No secrets |
 | Fork from an `install-*` repo | `host-openbao` | |
+| Git dependencies, `dependencies.conf` | — | No worked example yet; `host-aplpi` is the first adopter |
 
 `host-elevenlabs` predates the vault identity and `clone.sh` — do not copy its secrets layout.
 
@@ -116,6 +121,7 @@ host-myname/
 ├── clone.sh                    # Clone into a distinct machine (see Clone Script)
 ├── nix-modules.conf            # Manifest: every .nix and its clone disposition
 ├── nix-modules.sh              # Reads the manifest (copied from any host-* repo)
+├── dependencies.conf           # Pinned git repos deploy.sh vendors (see Dependencies)
 ├── myname-prerequisites.nix    # Base packages; disables IPv6 temporary addresses
 ├── myname-service.nix          # Service user, systemd units, tmpfiles
 ├── bin/                        # Runtime code, including the credential wrapper
@@ -124,6 +130,38 @@ host-myname/
 ```
 
 `install.sh` checks `test -f <SECRETS_TARGET>` first, wires the manifest's modules into `/etc/nixos/configuration.nix` idempotently, and ends with `sudo nixos-rebuild switch` (always `sudo`, even as root).
+
+## Dependencies
+
+The purpose of this section is to make a `host-*` repo name everything its container is built from, each at a pinned version. This is important because the deployed commit then identifies the whole build: anyone can read what an instance runs, see what has landed upstream since, and repeat the deploy — and no source credential ever reaches the container.
+
+Each kind of dependency has one home:
+
+| Kind | Declared in |
+|------|-------------|
+| Git repos the container is built from | `dependencies.conf` — see [dependencies.conf](#dependenciesconf) |
+| Nix code from beyond the container's channel | `.tack/` — README → "Standard 1: Application Payload" |
+| Secrets | `docs/secrets.md` — see [Container Vault Identity](#container-vault-identity) |
+| Systems the instance calls at runtime (the vault, the mesh, upstream APIs) | The repo's README, under `## Dependencies` |
+
+### The Deploying Machine
+
+The deploying machine is the machine that runs `deploy.sh` — usually an operator's workstation, never the container. **The contract assumes it can read every repo in `dependencies.conf`** with the operator's own git credentials (`gh auth login`). Read access to each dependency is therefore a deployer requirement: grant it to everyone who deploys the repo.
+
+The container never fetches a source itself, so it holds no source credential, and a clone has none to scrub.
+
+### dependencies.conf
+
+One line per git dependency: a name, the URL, and the full commit SHA to deploy.
+
+```
+# name        url                                              rev
+example-tool  https://github.com/example-org/example-tool.git  <40-hex>
+```
+
+- **A pin moves only by commit.** Changing `rev` is a reviewed change like any other; `git ls-remote <url> HEAD` gives the head of a dependency's default branch. A deploy never moves a pin, so an unrelated deploy cannot change what the container runs.
+- **`deploy.sh` vendors each pin** into the pushed tree, so the container receives it at `$INSTALL_PATH/vendor/<name>/` — see [deploy.sh](#deploysh).
+- **Nix imports the vendored copy into the store** with `builtins.path { path = ./vendor/<name>; name = "<name>"; }`, and the modules use that store path, never `vendor/` directly. The store copy is read-only, kept alive by the system generation, and restored by `nixos-rebuild switch --rollback`; `vendor/` is replaced by the next deploy.
 
 ## launch.conf
 
@@ -205,12 +243,15 @@ The purpose of `deploy.sh` is to apply every change to a running container after
 | Refuses a dirty working tree unless `--dirty` | The server never drifts ahead of git; follow a `--dirty` deploy with a clean one |
 | Sources `launch.conf` for `INSTALL_PATH` and `SECRETS_TARGET` | Defined once |
 | Pushes the repo, `chown -R root:root`, then `sudo nixos-rebuild switch` — by re-running `install.sh` when it is idempotent, so a newly added module gets wired | The same ownership invariant as `launch.sh` |
+| Before the first `incus` call, confirms the deploying machine can read every `dependencies.conf` URL | A missing grant fails before anything changes, and names the repo |
+| Fetches each pinned `rev` from its remote — never from a local working copy — and exports it without `.git` into `vendor/<name>/` of the pushed tree | Local edits cannot ship; inside the push, the vendored copy is covered by the same ownership and drift rules as the repo |
+| `--dep <name>=<rev>` deploys another revision of one dependency, with a warning | Tests a dependency before its pin lands; `.deployed` records it, so follow it with a plain deploy |
 | `--token-stdin` reads stdin **before the first `incus` call** and refuses a terminal | `incus exec` reads stdin too and would swallow the token |
 | `--token-stdin` preflights the token — valid, and carrying `team-host-<name>-reader` | A wrong or dead token never replaces a working one |
 | `--token-stdin` pushes the token `0600 root:root` to `SECRETS_TARGET`, restarts the units that load it, and verifies they are active | `nixos-rebuild` does not restart an unchanged unit |
 | Without `--token-stdin`, the container's token is untouched | Routine deploys need no vault login |
 | Never revokes the token it replaces; revokes a piped token it failed to deliver | Replacing is deliberate and separate — see [Minting and Delivering the Token](#minting-and-delivering-the-token); an undelivered token must not linger |
-| Writes the deployed commit to `$INSTALL_PATH/.deployed` | The instance can be checked against `main` — see [Deployed Commit](#deployed-commit) |
+| Writes the deployed commit and each dependency's `rev` to `$INSTALL_PATH/.deployed` | The instance can be checked against `main` — see [Deployed Commit](#deployed-commit) |
 
 `incus file push -r` does not delete files removed locally — `rm` them on the container before deploying. For a `-00` whose rebuild can bounce a customer-facing service, add a dry-activate preview and `--confirm <name>`, as `host-idempiere/deploy-nixos.sh` does.
 
@@ -221,11 +262,25 @@ The purpose of this section is to let a `host-*` instance say which commit it is
 | Element | Value |
 |---------|-------|
 | File | `$INSTALL_PATH/.deployed` — mode `0644 root:root`, so any user can read it |
-| Value | `commit=<40-hex>` on the first line; further `key=value` lines are optional context |
+| Value | `commit=<40-hex>` on the first line; `dep.<name>=<40-hex>` for each dependency deployed; further `key=value` lines are optional context |
 | Source | `git rev-parse HEAD` **in the repo `deploy.sh` runs from** — never read back from the container's copy |
 | Written | by the host repo's `deploy.sh`, after a successful apply |
 
 `host-ai-user/deploy.sh` is the reference implementation. A commit that does not match `main` is either a stale instance or a deploy that never merged — the optional `branch` and `dirty` keys say which, and `project` says which incus project the instance was deployed in.
+
+To see what has landed since the last deploy, read the record, then compare each commit with its remote:
+
+```bash
+incus exec --project <project> <name>-00 -- cat /opt/<name>/.deployed
+git -C host-<name> fetch && git -C host-<name> log --oneline <commit>..origin/main
+git -C <dependency> fetch && git -C <dependency> log --oneline <rev>..origin/main
+```
+
+**What the record proves.** The host commit pins every dependency, and `.deployed` records both, so every source an instance was built from is named and auditable. A deploy is repeatable for everything the repo pins, with three limits:
+
+- **The system channel.** The container's nixpkgs channel is not pinned by the repo, so the same commit can build a different system after the channel moves — see the `nixos-tack-pin-tool` skill.
+- **Exception flags.** `--dirty`, `--dep`, and a repo's own overrides ship something no commit names. `.deployed` records that they were used, so the deploy stays auditable but not repeatable.
+- **Runtime state.** Databases and home directories are data, not sources, and the record does not cover them.
 
 > 📝 **Note** — The file lives inside the payload tree, so a clone that copies the tree inherits it. A clone is its own identity: until it deploys, the file it carries describes the source.
 
@@ -233,6 +288,7 @@ The purpose of this section is to let a `host-*` instance say which commit it is
 
 1. [ ] Create `host-<name>/` from the [Repo Layout](#repo-layout), copying each part from its [Worked Examples](#worked-examples) row; create the private `oeig-io/host-<name>` repo
 1. [ ] Author [launch.conf](#launchconf)
+1. [ ] Declare its [Dependencies](#dependencies): git repos in `dependencies.conf`, runtime systems under `## Dependencies` in its README
 1. [ ] Provision the vault (`host-openbao/scripts`; an OpenBao admin), and record every path in `docs/secrets.md`
    - [ ] `./bao-create-team.sh host-<name>`, then grant the deployers their roles with `./bao-team-membership.sh`
    - [ ] Create the service user with a password nobody keeps: `pw=$(openssl rand -hex 32); printf '%s\n%s\n' "$pw" "$pw" | ./bao-create-user.sh <name>-service; unset pw`
