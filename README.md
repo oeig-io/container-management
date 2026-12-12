@@ -52,6 +52,8 @@ This system implements **two complementary standards** that work together:
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
+These standards evolve, and payloads built before a requirement existed conform progressively, as `wi-base/WORK_INSTRUCTIONS.md` → "Progressive Conformance" defines it. Each contract says how that applies to its variant; for `host-*`, see [host-contract.md](host-contract.md) → "Progressive Conformance".
+
 ### Standard 1: Application Payload
 
 **Scope**: `install-*` and `host-*` repositories.
@@ -83,7 +85,7 @@ The two variants differ in how many containers a repo serves, whether anything e
 | Config | `configs/<app>.conf`, in this repo | `launch.conf`, in the payload repo |
 | `INSTALL_PATH` | `/opt/<app>-install/` — throwaway | `/opt/<name>/` — the live runtime |
 | After first boot | Delete and relaunch | The repo's `deploy.sh` |
-| Also owns | — | Vault identity, `clone.sh`, delete protection on `-00` |
+| Also owns | — | Vault identity, pinned git dependencies, `clone.sh`, delete protection on `-00` |
 | Governed by | [install-contract.md](install-contract.md) | [host-contract.md](host-contract.md) |
 
 **An `install-*` repo is the usual on-ramp.** It is where we learn to stand an application up on NixOS, cheaply and repeatably, with nothing depending on it. When the service needs an input from outside the repo or becomes a production singleton, its `install-*` repo is **forked** into a `host-*` repo — `host-idempiere` and `host-openbao` from their namesakes, `host-elevenlabs` from `install-npm`. The `install-*` repo keeps serving disposable boxes; the fork is pinned and grows the production layer. A service born as a singleton with outside inputs starts directly as a `host-*` (`host-lead-helper`).

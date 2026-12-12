@@ -28,6 +28,7 @@ An `install-*` repo is a **factory**: one repo, any number of independent, dispo
 | Inputs from outside | **None.** It may create secrets inside the container (`install-openbao`'s unseal ceremony); it never takes one in |
 | Changing a container | Delete and relaunch. There is no `deploy.sh` and no in-place update path |
 | Not needed | Vault identity, `deploy.sh`, `clone.sh`, delete protection — those are `host-*` concerns |
+| Older repos | Conform progressively, as `wi-base/WORK_INSTRUCTIONS.md` → "Progressive Conformance" defines it: the part of the repo you change meets this contract; containers are disposable, so the next launch carries the change |
 
 It must also satisfy the shared payload contract — README → "Standard 1: Application Payload".
 
